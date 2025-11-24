@@ -1,20 +1,15 @@
 """
 Milvus Vector Store for Recipe Embeddings
 ==========================================
-
 This module provides a vector database implementation using Milvus Lite 
 for storing and retrieving recipe chunk embeddings.
-
 Features:
 - Uses Milvus Lite (embedded, no separate server needed)
 - HNSW index for fast similarity search
 - Stores embeddings with metadata
 - Supports filtering by recipe attributes
 - Persistence to local file
-
-Author: ChefBot Team
 """
-
 import json
 import os
 import logging
@@ -28,7 +23,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
 class MilvusVectorStore:
     """
     Vector store implementation using Milvus Lite.
@@ -36,7 +30,6 @@ class MilvusVectorStore:
     Milvus Lite is an embedded version of Milvus that doesn't require
     a separate server - perfect for development and small-scale deployments.
     """
-    
     def __init__(
         self,
         collection_name: str = "recipe_chunks",
@@ -52,8 +45,7 @@ class MilvusVectorStore:
             db_file: Path to local Milvus database file (defaults to data_processing/milvus_recipes.db)
         """
         self.collection_name = collection_name
-        self.embedding_dim = embedding_dim
-        
+        self.embedding_dim = embedding_dim   
         # Default db_file to data_processing directory if not specified
         if db_file is None:
             script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -91,7 +83,6 @@ class MilvusVectorStore:
             return
         
         logger.info(f"Creating new collection '{self.collection_name}'...")
-        
         # Define schema for the collection
         # Milvus Lite uses simplified API - just specify dimension
         self.client.create_collection(
@@ -99,8 +90,7 @@ class MilvusVectorStore:
             dimension=self.embedding_dim,
             metric_type="COSINE",  # Cosine similarity for semantic search
             auto_id=True,  # Let Milvus auto-generate integer IDs
-        )
-        
+        ) 
         logger.info(f"Collection '{self.collection_name}' created successfully!")
     
     def insert_embeddings(
@@ -130,8 +120,7 @@ class MilvusVectorStore:
         Returns:
             Number of vectors inserted
         """
-        logger.info(f"Preparing to insert {len(chunk_data)} embeddings...")
-        
+        logger.info(f"Preparing to insert {len(chunk_data)} embeddings...")  
         # Prepare data for insertion
         data = []
         for item in chunk_data:
@@ -151,8 +140,7 @@ class MilvusVectorStore:
                 "servings": metadata.get("servings", ""),
                 "chunk_index": metadata.get("chunk_index", 0),
             }
-            data.append(row)
-        
+            data.append(row) 
         # Insert in batches
         total_inserted = 0
         for i in range(0, len(data), batch_size):
@@ -180,17 +168,14 @@ class MilvusVectorStore:
     ) -> List[Dict]:
         """
         Search for similar vectors in Milvus.
-        
         Args:
             query_embedding: Query vector
             top_k: Number of results to return
             filters: Optional filters (e.g., {"chunk_type": "metadata"})
-        
         Returns:
             List of search results with scores and metadata
         """
-        logger.info(f"Searching for top {top_k} similar chunks...")
-        
+        logger.info(f"Searching for top {top_k} similar chunks...")      
         # Prepare filter expression
         filter_expr = None
         if filters:
@@ -207,7 +192,6 @@ class MilvusVectorStore:
                 logger.info(f"  Applying filters: {filter_expr}")
             else:
                 logger.info("  No valid filters to apply")
-        
         # Perform search
         try:
             results = self.client.search(
@@ -227,7 +211,6 @@ class MilvusVectorStore:
                     "chunk_index"
                 ]
             )
-            
             # Format results
             formatted_results = []
             for hits in results:
@@ -244,8 +227,7 @@ class MilvusVectorStore:
                         "total_time": hit["entity"].get("total_time", ""),
                         "servings": hit["entity"].get("servings", ""),
                         "chunk_index": hit["entity"].get("chunk_index", 0),
-                    })
-            
+                    })  
             logger.info(f"Found {len(formatted_results)} results")
             return formatted_results
             
@@ -256,7 +238,6 @@ class MilvusVectorStore:
     def get_collection_stats(self) -> Dict:
         """
         Get statistics about the collection.
-        
         Returns:
             Dict with collection statistics
         """
@@ -286,14 +267,11 @@ class MilvusVectorStore:
         self._create_collection_if_not_exists()
         logger.info(f"Collection '{self.collection_name}' cleared and recreated")
 
-
 def load_embeddings_from_json(filepath: str) -> List[Dict]:
     """
     Load embeddings from JSON file.
-    
     Args:
         filepath: Path to chunk_embeddings.json
-    
     Returns:
         List of embedding data
     """
@@ -313,16 +291,13 @@ def load_embeddings_from_json(filepath: str) -> List[Dict]:
         logger.error(f"Invalid JSON format: {e}")
         raise
 
-
 def main():
     """
     Main function to create vector store and insert embeddings.
     """
-    print("MILVUS VECTOR STORE - RECIPE EMBEDDINGS")
-    
+    print("MILVUS VECTOR STORE - RECIPE EMBEDDINGS") 
     # Get the directory where this script is located
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    
+    script_dir = os.path.dirname(os.path.abspath(__file__)) 
     # Configuration
     # Input file: chunk_embeddings.json should be in data_processing module
     # Try multiple possible locations
@@ -330,8 +305,7 @@ def main():
         os.path.join(script_dir, "chunk_embeddings.json"),  # Preferred: in data_processing module
         os.path.join(os.path.dirname(script_dir), "data_processing", "chunk_embeddings.json"),  # Alternative
         "chunk_embeddings.json"  # Fallback: current directory
-    ]
-    
+    ] 
     embedding_file = None
     for path in possible_paths:
         if os.path.exists(path):
@@ -351,8 +325,7 @@ def main():
         # Step 1: Load embeddings
         print(f"\n Step 1: Loading embeddings...")
         chunk_embeddings = load_embeddings_from_json(embedding_file)
-        print(f"    Loaded {len(chunk_embeddings)} embeddings")
-        
+        print(f"    Loaded {len(chunk_embeddings)} embeddings")     
         # Verify embedding dimension
         if chunk_embeddings:
             actual_dim = len(chunk_embeddings[0]["embedding"])
@@ -367,8 +340,7 @@ def main():
             embedding_dim=embedding_dim,
             db_file=db_file
         )
-        print(f"    Vector store initialized")
-        
+        print(f"    Vector store initialized")    
         # Check if collection already has data
         stats = store.get_collection_stats()
         existing_count = stats.get('row_count', 0)
@@ -401,7 +373,6 @@ def main():
             print(f"       Similarity Score: {result['score']:.4f}")
             print(f"       Prep Time: {result['prep_time']}")
             print()
-        
         # Print summary
         print(" VECTOR STORE CREATION COMPLETE!")
         print(f"\n Summary:")
@@ -420,7 +391,6 @@ def main():
         logger.error(f"Error: {e}")
         print(f"\n Error occurred: {e}")
         raise
-
 
 if __name__ == "__main__":
     main()

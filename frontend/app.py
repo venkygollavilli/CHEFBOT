@@ -233,8 +233,7 @@ def process_user_query(user_query: str):
                     max_results=st.session_state.get("max_results", 5),
                     include_sources=True,  # Get sources for sidebar display
                     chat_history=chat_history if chat_history else None
-                )
-                
+                )               
                 # Check for errors
                 if "error" in response and response.get("num_sources", 0) == 0:
                     display_error_message(response["error"])
@@ -257,13 +256,11 @@ def process_user_query(user_query: str):
                     "content": answer,
                     "sources": sources,
                     "confidence": confidence
-                })
-                
+                })              
             except Exception as e:
                 error_msg = f"Error communicating with backend: {str(e)}"
                 st.error(error_msg)
                 display_error_message(str(e))
-
 
 def main():
     """Main application function."""
@@ -296,7 +293,6 @@ def main():
     if user_input:
         process_user_query(user_input)
         st.rerun()
-
 
 if __name__ == "__main__":
     main()

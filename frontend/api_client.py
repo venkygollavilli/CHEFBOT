@@ -3,7 +3,8 @@ API Client for ChefBot Frontend
 ================================
 
 Handles communication with ChefBot backend API.
-
+Why separate client from UI? 
+Because it improves modularity. The UI never directly calls requests — it only talks to a structured client. Makes testing easier and avoids duplicated networking code.
 Author: ChefBot Team
 """
 

@@ -13,9 +13,9 @@ import logging
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
 
-from langchain_core.retrievers import BaseRetriever
-from langchain_core.callbacks import CallbackManagerForRetrieverRun
-from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever #is an abstract base class provided by LangChain for building “retriever” components — i.e., things that take a user query (string) and return relevant Document objects.
+from langchain_core.callbacks import CallbackManagerForRetrieverRun #part of the callback / instrumentation framework in LangChain. It manages events during a retriever run.
+from langchain_core.documents import Document #ore class/type in LangChain representing a piece of text (content) plus associated metadata.
 from data_processing.vector_store import MilvusVectorStore
 from backend_langchain.config import settings
 
@@ -87,7 +87,6 @@ class MilvusRetriever(BaseRetriever):
             embedding_dim=self.embedding_dim,
             db_file=self.db_file
         )
-        
         # Initialize embedding model for query encoding
         self._init_embedding_model()
         
@@ -108,6 +107,25 @@ class MilvusRetriever(BaseRetriever):
             logger.error(f"Failed to load embedding model: {e}")
             raise
     
+    def _extract_recipe_title_from_query(self, query: str) -> Optional[str]:
+        """Extract explicit recipe title from query for exact matching."""
+        import re
+        patterns = [
+            r'(?:for|of|in|does|servings)\s+([A-Z][A-Za-z\s-]+?)(?:\?|$|make)',
+            r'(?:prep|cook|total)\s+time\s+for\s+([A-Z][A-Za-z\s-]+?)(?:\?|$)',
+        ]
+        
+        for pattern in patterns:
+            match = re.search(pattern, query)
+            if match:
+                title = match.group(1).strip()
+                # Clean up
+                title = re.sub(r'\s+(make|have|and Rice|Chicken)$', r' \1', title).strip()
+                if len(title) > 5:
+                    logger.info(f"Extracted recipe title for exact match: '{title}'")
+                    return title
+        return None
+    
     def _get_relevant_documents(
         self,
         query: str,
@@ -117,37 +135,85 @@ class MilvusRetriever(BaseRetriever):
     ) -> List[Document]:
         """
         Retrieve relevant documents for a query.
-        
         Args:
             query: User query string
             run_manager: LangChain callback manager
             filters: Optional filters for search
-            
         Returns:
             List of Document objects with metadata
         """
         logger.info(f"Retrieving documents for query: '{query[:50]}...'")
         
         try:
-            # Encode query to embedding
-            query_embedding = self.embedding_model.encode(
-                query,
-                convert_to_numpy=True,
-                show_progress_bar=False
-            ).tolist()
+            # Try to extract recipe title for exact matching
+            recipe_title = self._extract_recipe_title_from_query(query)
             
-            # Search Milvus
-            results = self.vector_store.search(
-                query_embedding=query_embedding,
-                top_k=self.top_k,
-                filters=filters
-            )
+            # If we have an explicit recipe title, search for that specifically
+            if recipe_title:
+                # Search using the recipe title directly
+                title_embedding = self.embedding_model.encode(
+                    recipe_title,
+                    convert_to_numpy=True,
+                    show_progress_bar=False
+                ).tolist()
+                
+                title_results = self.vector_store.search(
+                    query_embedding=title_embedding,
+                    top_k=self.top_k,
+                    filters=filters
+                )
+                
+                # Also search with full query
+                query_embedding = self.embedding_model.encode(
+                    query,
+                    convert_to_numpy=True,
+                    show_progress_bar=False
+                ).tolist()
+                
+                query_results = self.vector_store.search(
+                    query_embedding=query_embedding,
+                    top_k=self.top_k,
+                    filters=filters
+                )
+                
+                # Combine results (title-based first, then query-based)
+                seen_ids = set()
+                results = []
+                for r in title_results + query_results:
+                    chunk_id = r.get('chunk_id')
+                    if chunk_id not in seen_ids:
+                        seen_ids.add(chunk_id)
+                        results.append(r)
+                
+                logger.info(f"Hybrid search: {len(title_results)} title matches, {len(query_results)} query matches")
+            else:
+                # Standard semantic search
+                query_embedding = self.embedding_model.encode(
+                    query,
+                    convert_to_numpy=True,
+                    show_progress_bar=False
+                ).tolist()
+                
+                results = self.vector_store.search(
+                    query_embedding=query_embedding,
+                    top_k=self.top_k,
+                    filters=filters
+                )
             
-            # Filter by minimum score
-            filtered_results = [
-                r for r in results 
-                if r.get('score', 0) >= self.min_score
-            ]
+            # Filter by minimum score (but be more lenient if we have explicit recipe title)
+            if recipe_title and len(results) > 0:
+                # For explicit recipe queries, lower the threshold further
+                min_score_for_query = max(0.25, self.min_score - 0.1)
+                filtered_results = [
+                    r for r in results 
+                    if r.get('score', 0) >= min_score_for_query
+                ]
+                logger.info(f"Recipe-specific query: using lowered threshold {min_score_for_query}")
+            else:
+                filtered_results = [
+                    r for r in results 
+                    if r.get('score', 0) >= self.min_score
+                ]
             
             logger.info(f"Found {len(filtered_results)}/{len(results)} results above threshold")
             
@@ -301,7 +367,6 @@ def get_retriever() -> MilvusRetriever:
     
     return _retriever_instance
 
-
 if __name__ == "__main__":
     """Test retriever"""
     print("=" * 70)
@@ -323,13 +388,11 @@ if __name__ == "__main__":
             print(f"   Score: {doc.metadata.get('similarity_score', 0):.4f}")
             print(f"   Type: {doc.metadata.get('chunk_type', 'unknown')}")
             print(f"   Content: {doc.page_content[:100]}...")
-        
-        print("\n" + "=" * 70)
-        print("✅ Retriever test passed!")
-        print("=" * 70)
+    
+        print(" Retriever test passed!")
         
     except Exception as e:
-        print(f"\n❌ Test failed: {e}")
+        print(f"\n Test failed: {e}")
         import traceback
         traceback.print_exc()
 

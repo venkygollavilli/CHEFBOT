@@ -8,6 +8,7 @@ REST API endpoints using LangChain RAG pipeline with Groq LLM.
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from contextlib import asynccontextmanager
 import logging
 from datetime import datetime
 
@@ -36,24 +37,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Create FastAPI app
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.APP_VERSION,
-    description="AI-powered recipe chatbot using LangChain RAG with Groq LLM",
-    docs_url="/docs",
-    redoc_url="/redoc"
-)
-
-# Configure CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 # Initialize RAG chain (lazy loading)
 _rag_chain = None
 
@@ -67,8 +50,72 @@ def get_chain():
     return _rag_chain
 
 
-# ==================== API ENDPOINTS ====================
+# ----------------------------
+# LIFESPAN HANDLER (Modern FastAPI Pattern)
+# ----------------------------
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Handles startup and shutdown events.
+    Replaces deprecated @app.on_event("startup") and @app.on_event("shutdown")
+    """
+    # STARTUP
+    logger.info("=" * 70)
+    logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
+    logger.info("=" * 70)
+    
+    try:
+        # Initialize RAG chain
+        chain = get_chain()
+        logger.info("✓ RAG Chain initialized")
+        
+        # Perform health check
+        health = chain.health_check()
+        logger.info("✓ Health check complete:")
+        for component, status_value in health.items():
+            logger.info(f"  • {component}: {status_value}")
+        
+        logger.info("=" * 70)
+        logger.info("🚀 ChefBot LangChain API is ready!")
+        logger.info(f"📖 Documentation: http://{settings.API_HOST}:{settings.API_PORT}/docs")
+        logger.info("=" * 70)
+        
+    except Exception as e:
+        logger.error(f"❌ Startup failed: {e}")
+        raise
+    
+    # Run the application
+    yield
+    
+    # SHUTDOWN
+    logger.info("=" * 70)
+    logger.info("Shutting down ChefBot LangChain API...")
+    logger.info("=" * 70)
+
+
+# ----------------------------
+# FASTAPI APP
+# ----------------------------
+
+# Create FastAPI app with lifespan handler
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    description="AI-powered recipe chatbot using LangChain RAG with Groq LLM",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan  # Modern FastAPI lifecycle management
+)
+# Configure CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+# API ENDPOINTS
 @app.get("/", tags=["Root"])
 async def root():
     """Root endpoint - API information"""
@@ -83,8 +130,6 @@ async def root():
             "docs": "/docs"
         }
     }
-
-
 @app.get("/health", response_model=HealthCheck, tags=["Health"])
 async def health_check():
     """
@@ -116,8 +161,7 @@ async def health_check():
             llm=health_status.get("llm", "unknown"),
             embedding_model=health_status.get("embedding_model", "unknown"),
             version=settings.APP_VERSION
-        )
-        
+        )        
     except Exception as e:
         logger.error(f"Health check failed: {e}")
         return HealthCheck(
@@ -127,8 +171,6 @@ async def health_check():
             embedding_model="unknown",
             version=settings.APP_VERSION
         )
-
-
 @app.post("/query", response_model=QueryResponse, tags=["RAG"])
 async def query(request: QueryRequest):
     """
@@ -163,17 +205,15 @@ async def query(request: QueryRequest):
             chat_history=request.chat_history,
             filters=request.filters
         )
-        
         # Format response (pass follow-up info for post-processing)
         is_simple_followup = chain_result.get('_is_simple_followup', False)
+        is_discovery = chain_result.get('_is_discovery', False)
         original_query = chain_result.get('_original_query', request.query)
-        formatted = chain.format_response(chain_result, is_simple_followup, original_query)
-        
+        formatted = chain.format_response(chain_result, is_simple_followup, original_query, is_discovery)      
         # Convert sources to RecipeSource models
         sources = [
             RecipeSource(**source) for source in formatted["sources"]
-        ]
-        
+        ]       
         # Limit sources if max_results specified
         if request.max_results and len(sources) > request.max_results:
             sources = sources[:request.max_results]
@@ -185,7 +225,6 @@ async def query(request: QueryRequest):
             query=request.query,
             num_sources=len(sources)
         )
-        
         logger.info(f"Query processed successfully (confidence: {response.confidence:.2f})")
         return response
         
@@ -197,8 +236,6 @@ async def query(request: QueryRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error processing query: {str(e)}"
         )
-
-
 @app.post("/search", response_model=SearchResponse, tags=["Search"])
 async def search(request: SearchRequest):
     """
@@ -232,7 +269,7 @@ async def search(request: SearchRequest):
             request.query,
             filters=filters if filters else None
         )
-        
+       
         # Convert to RecipeSource models
         results = []
         for doc in docs:
@@ -253,7 +290,6 @@ async def search(request: SearchRequest):
                 servings=metadata.get("servings"),
                 content_preview=doc.page_content[:150] if doc.page_content else None
             ))
-        
         # Limit results
         if len(results) > request.top_k:
             results = results[:request.top_k]
@@ -273,8 +309,6 @@ async def search(request: SearchRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error during search: {str(e)}"
         )
-
-
 @app.get("/stats", tags=["Statistics"])
 async def get_stats():
     """
@@ -287,7 +321,6 @@ async def get_stats():
     try:
         chain = get_chain()
         retriever = chain.retriever
-        
         # Get collection stats
         stats = retriever.vector_store.get_collection_stats()
         
@@ -315,10 +348,7 @@ async def get_stats():
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error getting stats: {str(e)}"
         )
-
-
-# ==================== ERROR HANDLERS ====================
-
+# ERROR HANDLERS
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request, exc):
     """Handle HTTP exceptions"""
@@ -330,8 +360,6 @@ async def http_exception_handler(request, exc):
             "timestamp": datetime.utcnow().isoformat()
         }
     )
-
-
 @app.exception_handler(Exception)
 async def general_exception_handler(request, exc):
     """Handle general exceptions"""
@@ -346,58 +374,17 @@ async def general_exception_handler(request, exc):
             "timestamp": datetime.utcnow().isoformat()
         }
     )
-
-
-# ==================== STARTUP/SHUTDOWN EVENTS ====================
-
-@app.on_event("startup")
-async def startup_event():
-    """Initialize services on startup"""
-    logger.info("="*70)
-    logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
-    logger.info("="*70)
-    
-    try:
-        # Initialize RAG chain
-        chain = get_chain()
-        logger.info("✓ RAG Chain initialized")
-        
-        # Perform health check
-        health = chain.health_check()
-        logger.info(f"✓ Health check complete:")
-        for component, status in health.items():
-            logger.info(f"  • {component}: {status}")
-        
-        logger.info("="*70)
-        logger.info("🚀 ChefBot LangChain API is ready!")
-        logger.info(f"📖 Documentation: http://{settings.API_HOST}:{settings.API_PORT}/docs")
-        logger.info("="*70)
-        
-    except Exception as e:
-        logger.error(f"❌ Startup failed: {e}")
-        raise
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown"""
-    logger.info("="*70)
-    logger.info("Shutting down ChefBot LangChain API...")
-    logger.info("="*70)
-
-
-# ==================== MAIN ====================
-
+# MAIN ENTRY POINT
 if __name__ == "__main__":
     import uvicorn
     
-    print("="*70)
+    print("=" * 70)
     print(f"Starting {settings.APP_NAME} API Server")
-    print("="*70)
+    print("=" * 70)
     print(f"Host: {settings.API_HOST}")
     print(f"Port: {settings.API_PORT}")
     print(f"Docs: http://localhost:{settings.API_PORT}/docs")
-    print("="*70)
+    print("=" * 70)
     
     uvicorn.run(
         "backend_langchain.api:app",

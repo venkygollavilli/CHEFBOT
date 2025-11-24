@@ -90,7 +90,6 @@ def create_metadata_chunk(recipe: Dict, recipe_id: str, chunk_index: int) -> Dic
     
     return chunk
 
-
 def create_instructions_chunk(recipe: Dict, recipe_id: str, chunk_index: int) -> Dict:
     """
     Create an instructions chunk containing cooking steps.
@@ -137,7 +136,6 @@ def create_instructions_chunk(recipe: Dict, recipe_id: str, chunk_index: int) ->
     
     return chunk
 
-
 def chunk_recipe(recipe: Dict, recipe_id: str, start_index: int) -> List[Dict]:
     """
     Split a single recipe into 2 chunks (metadata + instructions).
@@ -161,7 +159,6 @@ def chunk_recipe(recipe: Dict, recipe_id: str, start_index: int) -> List[Dict]:
     chunks.append(instructions_chunk)
     
     return chunks
-
 
 def chunk_all_recipes(recipes: List[Dict]) -> List[Dict]:
     """
@@ -197,7 +194,6 @@ def chunk_all_recipes(recipes: List[Dict]) -> List[Dict]:
     
     return all_chunks
 
-
 def validate_chunks(chunks: List[Dict]) -> Dict:
     """
     Validate chunk quality and return statistics.
@@ -216,8 +212,7 @@ def validate_chunks(chunks: List[Dict]) -> Dict:
         "short_content": 0,
         "avg_content_length": 0,
         "unique_recipes": set()
-    }
-    
+    } 
     total_length = 0
     
     for chunk in chunks:
@@ -245,10 +240,8 @@ def validate_chunks(chunks: List[Dict]) -> Dict:
         stats["avg_content_length"] = total_length // len(chunks)
     
     # Convert set to count
-    stats["unique_recipes"] = len(stats["unique_recipes"])
-    
+    stats["unique_recipes"] = len(stats["unique_recipes"])  
     return stats
-
 
 def save_chunks(chunks: List[Dict], output_path: str):
     """
@@ -264,7 +257,6 @@ def save_chunks(chunks: List[Dict], output_path: str):
         json.dump(chunks, f, indent=2, ensure_ascii=False)
     
     logger.info(f" Chunks saved successfully!")
-
 
 def load_recipes(input_path: str) -> List[Dict]:
     """
@@ -283,7 +275,6 @@ def load_recipes(input_path: str) -> List[Dict]:
     
     logger.info(f" Loaded {len(recipes)} recipes")
     return recipes
-
 
 def main():
     """

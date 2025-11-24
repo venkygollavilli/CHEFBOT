@@ -38,8 +38,6 @@ HEADERS = {
     "Connection": "keep-alive",#Reuse connection,Keep connection open for multiple requests
     "Upgrade-Insecure-Requests": "1"#Tell server we prefer secure connections
 }
-
-
 def get_recipe_urls_from_gallery(gallery_url: str, max_recipes: int = 25) -> List[str]:
     """
     Extract recipe URLs from an Allrecipes gallery page.
@@ -156,8 +154,7 @@ def scrape_recipe(recipe_url: str) -> Dict:
             if line_lower == 'total time:' and i + 1 < len(lines):
                 total_time = lines[i + 1]
             elif 'total time:' in line_lower and not total_time:
-                total_time = line.split(':', 1)[-1].strip()
-        
+                total_time = line.split(':', 1)[-1].strip()   
         # Method 2: Try specific selectors for recipe details (fallback)
         if not prep_time or not cook_time or not total_time:
             time_selectors = [
@@ -237,15 +234,14 @@ def scrape_recipe(recipe_url: str) -> Dict:
         
         # Extract ingredients (with quantities and measurements)
         ingredients = []
-        
+       
         # Method 1: Get full ingredient list items (includes quantity + name)
         ingredient_selectors = [
             'li.mntl-structured-ingredients__list-item',  # Full ingredient item with quantity
             'li[class*="ingredient"]',  # Generic ingredient list items
             'ul.mntl-structured-ingredients__list li',  # Structured ingredient list
             'li.ingredients-item',  # Fallback to old selector
-        ]
-        
+        ]       
         for selector in ingredient_selectors:
             ingredient_elements = soup.select(selector)
             if ingredient_elements:
@@ -288,7 +284,7 @@ def scrape_recipe(recipe_url: str) -> Dict:
             'ul.instructions li',
             'div.instructions li'
         ]
-        
+       
         for selector in instruction_selectors:
             instruction_elements = soup.select(selector)
             if instruction_elements:
@@ -338,8 +334,7 @@ def scrape_recipe(recipe_url: str) -> Dict:
             "ingredients": ingredients,
             "instructions": instructions,
             "scraped_at": datetime.now().isoformat()
-        }
-        
+        }       
         logger.info(f"Successfully scraped: {title}")
         return recipe_data
         
@@ -373,8 +368,6 @@ def scrape_recipe(recipe_url: str) -> Dict:
             "error": str(e),
             "scraped_at": datetime.now().isoformat()
         }
-
-
 def save_recipes_to_json(recipes: List[Dict], filename: str = "scraped_optimised_recipes.json"):
     """
     Save scraped recipes to a JSON file.
@@ -389,7 +382,6 @@ def save_recipes_to_json(recipes: List[Dict], filename: str = "scraped_optimised
     with open(filepath, 'w', encoding='utf-8') as f:
         json.dump(recipes, f, indent=2, ensure_ascii=False)
     logger.info(f"Saved {len(recipes)} recipes to {filepath}")
-
 
 if __name__ == "__main__":
     print("ALLRECIPES SCRAPER - OPTIMIZED VERSION")
@@ -425,10 +417,7 @@ if __name__ == "__main__":
             "url": "https://www.allrecipes.com/recipes/17136/world-cuisine/asian/indian/main-dishes/"
         }
     }
-
-    
-    
-    # Extract recipe URLs from BOTH galleries
+    # Extract recipe URLs from  galleries
     print("\nExtracting recipe URLs from gallery pages...")
     recipe_urls = []
     

@@ -141,9 +141,7 @@ def validate_recipe(recipe: Dict) -> bool:
 
 def clean_recipes_file(input_file: str, output_file: str):
     """Clean all recipes in the input file and save to output file."""
-    print("="*70)
     print("RECIPE DATA CLEANING")
-    print("="*70)
     
     # Get the directory where this script is located
     script_dir = os.path.dirname(os.path.abspath(__file__))

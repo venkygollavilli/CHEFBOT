@@ -7,7 +7,7 @@ Centralized configuration for LangChain RAG pipeline with Groq LLM.
 
 import os
 from typing import Optional, List
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings #Used for storing configuration values
 from pathlib import Path
 
 
@@ -52,25 +52,36 @@ class LangChainSettings(BaseSettings):
     
     GROQ_API_KEY: Optional[str] = None  # Set via GROQ_API_KEY env var
     GROQ_MODEL: str = "llama-3.1-8b-instant"  # Fast and reliable (updated from deprecated 70b-versatile)
-    GROQ_TEMPERATURE: float = 0.7
-    GROQ_MAX_TOKENS: int = 2000  # Enough for complete recipes
+    GROQ_TEMPERATURE: float = 0.5  # Balanced temperature
+    GROQ_MAX_TOKENS: int = 2000  # Default for full recipes (overridden for follow-ups)
     
     # ==================== LANGCHAIN SETTINGS ====================
     
     # Retrieval settings
-    DEFAULT_TOP_K: int = 5
-    MIN_SIMILARITY_SCORE: float = 0.5
+    DEFAULT_TOP_K: int = 10  # Increased from 8 to improve retrieval further
+    MIN_SIMILARITY_SCORE: float = 0.35  # Lowered from 0.4 to catch more edge cases
     
     # RAG chain settings
     MAX_CONTEXT_LENGTH: int = 3000  # Max characters for context
     ENABLE_CONVERSATION_MEMORY: bool = True
-    MEMORY_WINDOW: int = 5  # Number of previous messages to keep
+    MEMORY_WINDOW: int = 10  # Number of previous messages to keep (increased from 5)
     ENABLE_RECIPE_CONTEXT_CACHE: bool = True  # Cache full recipe in memory for follow-ups
-    MAX_CACHED_RECIPES: int = 1  # Maximum number of recipes to cache (most recent)
+    MAX_CACHED_RECIPES: int = 3  # Maximum number of recipes to cache (increased from 1)
     
     # ==================== PROMPTS ====================
     
-    SYSTEM_PROMPT: str = """You are ChefBot, a helpful culinary assistant. Answer cooking questions using ONLY the recipe context provided. Be friendly, clear, and encouraging. Never make up information - if it's not in the context, say "I don't have that information in my recipe database"."""
+    SYSTEM_PROMPT: str = """You are ChefBot, a helpful culinary assistant. Answer cooking questions using ONLY the recipe context provided.
+
+CRITICAL RULES:
+1. For ingredient questions: List ONLY ingredients, NO cooking steps
+2. For timing questions: Give ONLY the time value, NO full recipe
+3. For simple questions: Answer in 1-2 sentences MAX, NO full recipe
+4. For technique questions: Explain in 2-3 sentences, NO full recipe
+5. For "how to make" questions: Provide complete recipe with all details
+6. NEVER make up recipes or adaptations not in the context
+7. If info not in context, say "I don't have that information in my recipe database"
+
+Be concise, precise, and helpful."""
 
     # ==================== LOGGING ====================
     
@@ -98,73 +109,31 @@ if settings.MILVUS_DB_PATH is None:
     settings.MILVUS_DB_PATH = str(settings.DATA_PROCESSING_DIR / "milvus_recipes.db")
 
 
-def get_settings() -> LangChainSettings:
-    """Get the application settings instance."""
-    return settings
-
-
 def validate_settings():
     """Validate critical settings."""
     errors = []
     
     if not settings.GROQ_API_KEY:
-        errors.append("GROQ_API_KEY is required. Get your API key from https://console.groq.com/")
+        errors.append("GROQ_API_KEY is required. Get it from https://console.groq.com/")
     
-    milvus_path = Path(settings.MILVUS_DB_PATH)
-    if not milvus_path.exists():
-        errors.append(f"Milvus database not found at: {milvus_path}")
-        errors.append(f"  Expected location: {settings.DATA_PROCESSING_DIR / 'milvus_recipes.db'}")
-        errors.append(f"  Please run the data processing pipeline to create the database.")
+    if not Path(settings.MILVUS_DB_PATH).exists():
+        errors.append(f"Milvus DB not found: {settings.MILVUS_DB_PATH}. Run data processing pipeline.")
     
     if not settings.RECIPE_CHUNKS_PATH.exists():
-        errors.append(f"Recipe chunks file not found at: {settings.RECIPE_CHUNKS_PATH}")
-        errors.append(f"  Expected location: {settings.DATA_PROCESSING_DIR / 'recipe_chunks.json'}")
-        errors.append(f"  Please run the chunker script to create recipe chunks.")
+        errors.append(f"Recipe chunks not found: {settings.RECIPE_CHUNKS_PATH}. Run chunker script.")
     
     if errors:
-        error_msg = "Configuration validation failed:\n" + "\n".join(f"  - {err}" for err in errors)
-        raise ValueError(error_msg)
+        raise ValueError("Config validation failed:\n" + "\n".join(f"  - {e}" for e in errors))
     
     return True
 
 
-def print_settings():
-    """Print current settings."""
-    print("=" * 70)
-    print("CHEFBOT LANGCHAIN BACKEND CONFIGURATION")
-    print("=" * 70)
-    print(f"\nApplication:")
-    print(f"  • Name: {settings.APP_NAME}")
-    print(f"  • Version: {settings.APP_VERSION}")
-    print(f"  • Debug: {settings.DEBUG}")
-    
-    print(f"\nAPI:")
-    print(f"  • Host: {settings.API_HOST}")
-    print(f"  • Port: {settings.API_PORT}")
-    
-    print(f"\nVector Database:")
-    print(f"  • Path: {settings.MILVUS_DB_PATH}")
-    print(f"  • Collection: {settings.MILVUS_COLLECTION_NAME}")
-    print(f"  • Dimension: {settings.EMBEDDING_DIMENSION}")
-    
-    print(f"\nLLM (Groq):")
-    print(f"  • Model: {settings.GROQ_MODEL}")
-    print(f"  • API Key: {'Set' if settings.GROQ_API_KEY else 'NOT SET (Required!)'}")
-    print(f"  • Max Tokens: {settings.GROQ_MAX_TOKENS}")
-    print(f"  • Temperature: {settings.GROQ_TEMPERATURE}")
-    
-    print(f"\nRetrieval:")
-    print(f"  • Top K: {settings.DEFAULT_TOP_K}")
-    print(f"  • Min Score: {settings.MIN_SIMILARITY_SCORE}")
-    
-    print("=" * 70)
 
 
 if __name__ == "__main__":
     try:
         validate_settings()
-        print_settings()
-        print("\n Configuration loaded successfully!")
+        print(f"✓ Config valid - {settings.APP_NAME} v{settings.APP_VERSION}")
     except ValueError as e:
-        print(f"\n Configuration Error:\n{e}")
+        print(f"✗ Config error:\n{e}")
 

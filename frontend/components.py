@@ -3,7 +3,8 @@ Streamlit UI Components
 ========================
 
 Reusable UI components for ChefBot frontend.
-
+Why create components instead of writing UI inline?
+To maintain clean structure, improve readability, make UI reusable, and avoid code duplication.
 Author: ChefBot Team
 """
 
