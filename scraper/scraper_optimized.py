@@ -1,6 +1,6 @@
 """
 This scraper:
-- Extracts recipe URLs from gallery pages (not category pages)
+- Extracts recipe URLs from gallery pages 
 - Scrapes individual recipe details
 - Saves to JSON format
 - Includes comprehensive error handling and logging

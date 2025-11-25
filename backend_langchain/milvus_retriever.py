@@ -1,15 +1,12 @@
 """
 Milvus Retriever for LangChain
 ===============================
-
 Custom retriever that wraps Milvus vector store for use with LangChain.
 """
-
 import sys
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 import logging
-
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
 
@@ -21,15 +18,12 @@ from backend_langchain.config import settings
 
 logger = logging.getLogger(__name__)
 
-
 class MilvusRetriever(BaseRetriever):
     """
     Custom LangChain retriever for Milvus vector store.
-    
     This retriever integrates Milvus with LangChain's retrieval interface,
     allowing it to be used in LangChain RAG chains.
     """
-    
     # Store attributes as instance variables (not Pydantic fields)
     collection_name: str = None
     embedding_dim: int = None
@@ -52,7 +46,6 @@ class MilvusRetriever(BaseRetriever):
     ):
         """
         Initialize Milvus retriever.
-        
         Args:
             collection_name: Milvus collection name
             embedding_dim: Embedding dimension
@@ -69,8 +62,8 @@ class MilvusRetriever(BaseRetriever):
         min_score = min_score or settings.MIN_SIMILARITY_SCORE
         embedding_model_name = embedding_model_name or settings.EMBEDDING_MODEL
         
-        # Initialize parent with empty kwargs to avoid field validation
-        super().__init__(**kwargs)
+        # Initialize parent with empty kwargs to avoid field validation,
+        super().__init__(**kwargs) #calls the parent class’s initializer with all keyword arguments passed to the child, ensuring proper setup of inherited attributes and supporting flexible parameter passing
         
         # Set instance attributes after super().__init__()
         self.collection_name = collection_name
@@ -79,7 +72,6 @@ class MilvusRetriever(BaseRetriever):
         self.top_k = top_k
         self.min_score = min_score
         self.embedding_model_name = embedding_model_name
-        
         # Initialize Milvus vector store
         logger.info("Initializing Milvus retriever...")
         self.vector_store = MilvusVectorStore(
@@ -89,7 +81,6 @@ class MilvusRetriever(BaseRetriever):
         )
         # Initialize embedding model for query encoding
         self._init_embedding_model()
-        
         logger.info("✓ Milvus retriever initialized")
     
     def _init_embedding_model(self):
@@ -114,7 +105,6 @@ class MilvusRetriever(BaseRetriever):
             r'(?:for|of|in|does|servings)\s+([A-Z][A-Za-z\s-]+?)(?:\?|$|make)',
             r'(?:prep|cook|total)\s+time\s+for\s+([A-Z][A-Za-z\s-]+?)(?:\?|$)',
         ]
-        
         for pattern in patterns:
             match = re.search(pattern, query)
             if match:
@@ -142,12 +132,15 @@ class MilvusRetriever(BaseRetriever):
         Returns:
             List of Document objects with metadata
         """
+        # 1. Notify callback that retrieval started
+        run_manager.on_retriever_start(
+            query=query,
+            metadata={"filters": filters, "top_k": self.top_k}
+        )
         logger.info(f"Retrieving documents for query: '{query[:50]}...'")
-        
         try:
             # Try to extract recipe title for exact matching
             recipe_title = self._extract_recipe_title_from_query(query)
-            
             # If we have an explicit recipe title, search for that specifically
             if recipe_title:
                 # Search using the recipe title directly
@@ -156,13 +149,12 @@ class MilvusRetriever(BaseRetriever):
                     convert_to_numpy=True,
                     show_progress_bar=False
                 ).tolist()
-                
+
                 title_results = self.vector_store.search(
                     query_embedding=title_embedding,
                     top_k=self.top_k,
                     filters=filters
                 )
-                
                 # Also search with full query
                 query_embedding = self.embedding_model.encode(
                     query,
@@ -175,7 +167,6 @@ class MilvusRetriever(BaseRetriever):
                     top_k=self.top_k,
                     filters=filters
                 )
-                
                 # Combine results (title-based first, then query-based)
                 seen_ids = set()
                 results = []
@@ -184,7 +175,6 @@ class MilvusRetriever(BaseRetriever):
                     if chunk_id not in seen_ids:
                         seen_ids.add(chunk_id)
                         results.append(r)
-                
                 logger.info(f"Hybrid search: {len(title_results)} title matches, {len(query_results)} query matches")
             else:
                 # Standard semantic search
@@ -198,8 +188,7 @@ class MilvusRetriever(BaseRetriever):
                     query_embedding=query_embedding,
                     top_k=self.top_k,
                     filters=filters
-                )
-            
+                )  
             # Filter by minimum score (but be more lenient if we have explicit recipe title)
             if recipe_title and len(results) > 0:
                 # For explicit recipe queries, lower the threshold further
@@ -213,10 +202,8 @@ class MilvusRetriever(BaseRetriever):
                 filtered_results = [
                     r for r in results 
                     if r.get('score', 0) >= self.min_score
-                ]
-            
-            logger.info(f"Found {len(filtered_results)}/{len(results)} results above threshold")
-            
+                ]  
+            logger.info(f"Found {len(filtered_results)}/{len(results)} results above threshold") 
             # Convert to LangChain Documents
             documents = []
             for result in filtered_results:
@@ -239,20 +226,31 @@ class MilvusRetriever(BaseRetriever):
                     }
                 )
                 documents.append(doc)
-            
+             # 2. Notify callback that retrieval completed successfully
+            run_manager.on_retriever_end(
+                documents=documents,
+                metadata={
+                    "num_results": len(documents),
+                    "recipe_title": recipe_title,
+                    "search_type": "hybrid" if recipe_title else "semantic"
+                }
+        )
             return documents
             
         except Exception as e:
+               # 3. Notify callback about errors
+            run_manager.on_retriever_error(
+                error=e,
+                metadata={"query": query, "filters": filters}
+            )
             logger.error(f"Error retrieving documents: {e}")
             return []
     
     def _get_chunk_content(self, result: Dict[str, Any]) -> str:
         """
         Get full content for a chunk from recipe_chunks.json.
-        
         Args:
             result: Search result from Milvus
-            
         Returns:
             Full chunk content string
         """
@@ -260,11 +258,9 @@ class MilvusRetriever(BaseRetriever):
             import json
             
             chunk_id = result.get("chunk_id", "")
-            
             # Load recipe chunks
             with open(settings.RECIPE_CHUNKS_PATH, "r", encoding="utf-8") as f:
                 chunks = json.load(f)
-            
             # Find matching chunk
             for chunk in chunks:
                 if chunk.get("chunk_id") == chunk_id:
@@ -305,12 +301,10 @@ class MilvusRetriever(BaseRetriever):
     ) -> List[Document]:
         """
         LangChain invoke method (required by BaseRetriever).
-        
         Args:
             input: Query string
             config: Optional config (can contain 'filters' in configurable)
             **kwargs: Additional arguments (filters can be passed here too)
-            
         Returns:
             List of Document objects
         """
@@ -340,46 +334,33 @@ class MilvusRetriever(BaseRetriever):
                 handlers=[],
                 inheritable_handlers=[]
             )
-        
         return self._get_relevant_documents(
             input,
             run_manager=run_manager,
             filters=filters
         )
-
-
 # ==================== SINGLETON INSTANCE ====================
-
 _retriever_instance = None
-
 
 def get_retriever() -> MilvusRetriever:
     """
-    Get the singleton Milvus retriever instance.
-    
+    Get the singleton Milvus retriever instance.  
     Returns:
         MilvusRetriever: Singleton instance
     """
     global _retriever_instance
-    
     if _retriever_instance is None:
         _retriever_instance = MilvusRetriever()
-    
     return _retriever_instance
 
 if __name__ == "__main__":
     """Test retriever"""
-    print("=" * 70)
     print("TESTING MILVUS RETRIEVER")
-    print("=" * 70)
-    
     try:
         retriever = MilvusRetriever()
-        
         # Test query
         query = "quick chicken dinner under 30 minutes"
-        print(f"\nQuery: {query}")
-        
+        print(f"\nQuery: {query}")   
         docs = retriever.get_relevant_documents(query)
         print(f"\nFound {len(docs)} documents:")
         

@@ -1,13 +1,11 @@
 """
 API Client for ChefBot Frontend
 ================================
-
 Handles communication with ChefBot backend API.
 Why separate client from UI? 
 Because it improves modularity. The UI never directly calls requests — it only talks to a structured client. Makes testing easier and avoids duplicated networking code.
 Author: ChefBot Team
 """
-
 import requests
 from typing import Dict, List, Optional, Any
 import logging
@@ -16,16 +14,13 @@ import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-
 class ChefBotAPIClient:
     """
     Client for interacting with ChefBot backend API.
-    """
-    
+    """   
     def __init__(self, api_url: str = "http://localhost:8001"):
         """
-        Initialize API client.
-        
+        Initialize API client.  
         Args:
             api_url: Base URL of ChefBot API (default: LangChain backend on port 8001)
         """
@@ -34,8 +29,7 @@ class ChefBotAPIClient:
         
     def health_check(self) -> Dict[str, Any]:
         """
-        Check backend health status.
-        
+        Check backend health status
         Returns:
             Health status dict or error info
         """
@@ -51,8 +45,7 @@ class ChefBotAPIClient:
             return {
                 "status": "unhealthy",
                 "error": str(e)
-            }
-    
+            }  
     def query(
         self,
         query: str,
@@ -62,15 +55,13 @@ class ChefBotAPIClient:
         chat_history: Optional[List[Dict[str, str]]] = None
     ) -> Dict[str, Any]:
         """
-        Send query to ChefBot backend.
-        
+        Send query to ChefBot backend.       
         Args:
             query: User question
             max_results: Maximum number of recipes to return
             filters: Optional filters
             include_sources: Include source recipes in response
-            chat_history: Previous conversation messages
-            
+            chat_history: Previous conversation messages          
         Returns:
             Query response dict with answer and sources
         """
@@ -79,14 +70,11 @@ class ChefBotAPIClient:
                 "query": query,
                 "max_results": max_results,
                 "include_sources": include_sources
-            }
-            
+            }           
             if filters:
-                payload["filters"] = filters
-            
+                payload["filters"] = filters           
             if chat_history:
                 payload["chat_history"] = chat_history
-            
             response = requests.post(
                 f"{self.api_url}/query",
                 json=payload,
@@ -98,7 +86,7 @@ class ChefBotAPIClient:
         except requests.RequestException as e:
             logger.error(f"Query failed: {e}")
             return {
-                "answer": f"❌ Error connecting to ChefBot backend: {str(e)}",
+                "answer": f" Error connecting to ChefBot backend: {str(e)}",
                 "sources": [],
                 "confidence": 0.0,
                 "query": query,
@@ -114,14 +102,12 @@ class ChefBotAPIClient:
         min_score: Optional[float] = None
     ) -> Dict[str, Any]:
         """
-        Perform direct search without LLM.
-        
+        Perform direct search without LLM.       
         Args:
             query: Search query
             top_k: Number of results
             chunk_type: Filter by chunk type
             min_score: Minimum similarity score
-            
         Returns:
             Search results dict
         """
@@ -129,8 +115,7 @@ class ChefBotAPIClient:
             payload = {
                 "query": query,
                 "top_k": top_k
-            }
-            
+            }           
             if chunk_type:
                 payload["chunk_type"] = chunk_type
             if min_score:
@@ -155,8 +140,7 @@ class ChefBotAPIClient:
     
     def get_stats(self) -> Dict[str, Any]:
         """
-        Get system statistics.
-        
+        Get system statistics.       
         Returns:
             Statistics dict
         """

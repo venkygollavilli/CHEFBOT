@@ -15,8 +15,7 @@ from datetime import datetime
 
 def display_recipe_source(source: Dict[str, Any], index: int):
     """
-    Display a single recipe source card.
-    
+    Display a single recipe source card.   
     Args:
         source: Recipe source data
         index: Source index
@@ -55,7 +54,6 @@ def display_recipe_source(source: Dict[str, Any], index: int):
         
         st.divider()
 
-
 def display_sources_sidebar(sources: List[Dict[str, Any]]):
     """
     Display recipe sources in sidebar.
@@ -86,7 +84,6 @@ def display_sources_sidebar(sources: List[Dict[str, Any]]):
     else:
         st.sidebar.info("No sources available")
 
-
 def display_confidence_meter(confidence: float):
     """
     Display confidence score with visual meter.
@@ -110,7 +107,6 @@ def display_confidence_meter(confidence: float):
     
     # Display label
     st.markdown(f"**Confidence:** :{color}[{label}] ({confidence:.2%})")
-
 
 def display_chat_message(role: str, content: str, sources: List[Dict] = None, confidence: float = None):
     """
@@ -142,11 +138,9 @@ def display_chat_message(role: str, content: str, sources: List[Dict] = None, co
         # Sources and confidence are hidden for professional appearance
         # They are still stored internally for backend processing but not displayed
 
-
 def display_stats_card(title: str, value: Any, icon: str = "📊"):
     """
-    Display a statistics card.
-    
+    Display a statistics card.   
     Args:
         title: Card title
         value: Value to display
@@ -168,11 +162,9 @@ def display_stats_card(title: str, value: Any, icon: str = "📊"):
     </div>
     """, unsafe_allow_html=True)
 
-
 def display_health_status_compact(health: Dict[str, Any]):
     """
-    Display compact health status for sidebar (always visible).
-    
+    Display compact health status for sidebar (always visible).   
     Args:
         health: Health status dict
     """
@@ -211,8 +203,7 @@ def display_health_status_compact(health: Dict[str, Any]):
         </div>
         """,
         unsafe_allow_html=True
-    )
-    
+    )   
     # Component statuses (compact)
     milvus = health.get('milvus', 'unknown')
     llm = health.get('llm', 'unknown')
@@ -224,11 +215,9 @@ def display_health_status_compact(health: Dict[str, Any]):
     
     st.markdown(f"{milvus_icon} Vector DB | {llm_icon} LLM | {embedding_icon} Embeddings")
 
-
 def display_health_status(health: Dict[str, Any]):
     """
-    Display detailed system health status (expanded view).
-    
+    Display detailed system health status (expanded view).   
     Args:
         health: Health status dict
     """
@@ -265,7 +254,6 @@ def display_health_status(health: Dict[str, Any]):
         icon = "✅" if embedding == 'healthy' else "❌"
         st.markdown(f"{icon} **Embeddings:** {embedding}")
 
-
 def display_welcome_message():
     """Display welcome message with instructions."""
     st.markdown("""
@@ -288,7 +276,6 @@ def display_welcome_message():
     Just type your question below! 👇
     """)
 
-
 def display_example_queries():
     """Display example query buttons."""
     st.markdown("### 💡 Example Questions")
@@ -302,8 +289,7 @@ def display_example_queries():
         "One-pot dinner ideas",
         "Chicken recipes for 4 people",
         "Recipes with rice",
-    ]
-    
+    ]   
     for i, example in enumerate(examples):
         col = col1 if i % 2 == 0 else col2
         with col:
@@ -312,17 +298,14 @@ def display_example_queries():
     
     return None
 
-
 def display_loading_animation():
     """Display loading animation."""
     with st.spinner("🤔 ChefBot is thinking..."):
         pass
 
-
 def display_error_message(error: str):
     """
     Display error message.
-    
     Args:
         error: Error message
     """
@@ -334,7 +317,6 @@ def display_error_message(error: str):
         1. Make sure the backend is running: `python backend/api.py`
         2. Check if Ollama is running: `ollama serve`
         3. Verify the backend URL in the sidebar settings
-        
         **Getting timeout errors?**
         - The LLM might be loading the model for the first time
         - Wait a moment and try again

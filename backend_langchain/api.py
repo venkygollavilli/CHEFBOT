@@ -5,12 +5,12 @@ FastAPI REST API for LangChain-based ChefBot
 REST API endpoints using LangChain RAG pipeline with Groq LLM.
 """
 
-from fastapi import FastAPI, HTTPException, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException, status  #This creates the backend REST API server,This is the engine that runs our web backend
+from fastapi.middleware.cors import CORSMiddleware  #Allows frontend + backend to communicate even if in different ports
+from fastapi.responses import JSONResponse #This lets us return JSON manually:
+from contextlib import asynccontextmanager  #it runs code when API starts and stops
 import logging
-from datetime import datetime
+from datetime import datetime,timezone
 
 import sys
 from pathlib import Path
@@ -49,10 +49,7 @@ def get_chain():
         _rag_chain = get_rag_chain()
     return _rag_chain
 
-
-# ----------------------------
 # LIFESPAN HANDLER (Modern FastAPI Pattern)
-# ----------------------------
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -61,9 +58,7 @@ async def lifespan(app: FastAPI):
     Replaces deprecated @app.on_event("startup") and @app.on_event("shutdown")
     """
     # STARTUP
-    logger.info("=" * 70)
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
-    logger.info("=" * 70)
     
     try:
         # Initialize RAG chain
@@ -76,28 +71,19 @@ async def lifespan(app: FastAPI):
         for component, status_value in health.items():
             logger.info(f"  • {component}: {status_value}")
         
-        logger.info("=" * 70)
-        logger.info("🚀 ChefBot LangChain API is ready!")
-        logger.info(f"📖 Documentation: http://{settings.API_HOST}:{settings.API_PORT}/docs")
-        logger.info("=" * 70)
+        logger.info(" ChefBot LangChain API is ready!")
+        logger.info(f" Documentation: http://{settings.API_HOST}:{settings.API_PORT}/docs")
         
     except Exception as e:
-        logger.error(f"❌ Startup failed: {e}")
+        logger.error(f" Startup failed: {e}")
         raise
     
     # Run the application
     yield
-    
     # SHUTDOWN
-    logger.info("=" * 70)
     logger.info("Shutting down ChefBot LangChain API...")
-    logger.info("=" * 70)
-
-
-# ----------------------------
+    
 # FASTAPI APP
-# ----------------------------
-
 # Create FastAPI app with lifespan handler
 app = FastAPI(
     title=settings.APP_NAME,
@@ -175,7 +161,6 @@ async def health_check():
 async def query(request: QueryRequest):
     """
     Main RAG query endpoint using LangChain.
-    
     Processes a user query through the complete RAG pipeline:
     1. Retrieves relevant recipes from vector database
     2. Formats context with conversation history
@@ -371,20 +356,18 @@ async def general_exception_handler(request, exc):
         content={
             "error": "Internal server error",
             "detail": str(exc),
-            "timestamp": datetime.utcnow().isoformat()
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+
         }
     )
 # MAIN ENTRY POINT
 if __name__ == "__main__":
     import uvicorn
     
-    print("=" * 70)
     print(f"Starting {settings.APP_NAME} API Server")
-    print("=" * 70)
     print(f"Host: {settings.API_HOST}")
     print(f"Port: {settings.API_PORT}")
     print(f"Docs: http://localhost:{settings.API_PORT}/docs")
-    print("=" * 70)
     
     uvicorn.run(
         "backend_langchain.api:app",

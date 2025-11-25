@@ -1,12 +1,9 @@
 """
 ChefBot Streamlit Frontend
 ===========================
-
 Beautiful, interactive frontend for ChefBot recipe chatbot.
-
 Author: ChefBot Team
 """
-
 import streamlit as st
 from typing import List, Dict, Any
 import time
@@ -66,7 +63,6 @@ st.markdown("""
     footer {visibility: hidden;}
 </style>
 """, unsafe_allow_html=True)
-
 
 def init_session_state():
     """Initialize session state variables."""

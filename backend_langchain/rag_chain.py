@@ -1,10 +1,7 @@
 """
 LangChain RAG Chain with Groq LLM
-===================================
-
 Simplified RAG pipeline using LangChain's retrieval chain with Groq LLM.
 """
-
 import logging
 import re
 from typing import List, Dict, Optional, Any
@@ -21,10 +18,9 @@ from backend_langchain.followup_handler import get_followup_handler
 
 logger = logging.getLogger(__name__)
 
-
 class ChefBotRAGChain:
     """Simplified LangChain RAG chain for ChefBot."""
-    
+
     def __init__(self):
         """Initialize RAG chain."""
         logger.info("Initializing ChefBot RAG Chain...")
@@ -51,17 +47,14 @@ class ChefBotRAGChain:
             model_name=settings.GROQ_MODEL,
             temperature=settings.GROQ_TEMPERATURE,
             max_tokens=max_tokens or settings.GROQ_MAX_TOKENS,
-        )
-    
+        )   
     def _build_document_chain(self):
         """Build the document chain."""
         prompt = ChatPromptTemplate.from_messages([
             ("system", "You are a helpful cooking assistant. Answer questions using ONLY the recipe context provided."),
             MessagesPlaceholder(variable_name="chat_history"),
             ("human", """{context}
-
 Question: {input}
-
 Answer:""")
         ])
         return create_stuff_documents_chain(llm=self.llm, prompt=prompt)
@@ -71,8 +64,7 @@ Answer:""")
         return create_retrieval_chain(
             retriever=self.retriever,
             combine_docs_chain=self.document_chain
-        )
-    
+        ) 
     def _cache_recipe_context(self, docs: List[Document]):
         """Cache recipe chunks for follow-ups."""
         if not settings.ENABLE_RECIPE_CONTEXT_CACHE or not docs:
@@ -111,8 +103,7 @@ Answer:""")
             r'of\s+([A-Z][^?]+?)[\?]',  # "of Marry Me Chicken?"
             r'does\s+([A-Z][^?]+?)\s+(?:make|have)',  # "does Chicken Murphy make?"
             r'(?:servings does|time for|spices in|release in)\s+([A-Z][^?]+?)[\?]?',  # Various patterns
-        ]
-        
+        ]       
         for pattern in patterns:
             match = re.search(pattern, query)
             if match:
@@ -157,15 +148,13 @@ Answer:""")
     def _extract_concise_answer(self, answer: str, query: str) -> str:
         """Extract concise answer from verbose LLM response."""
         query_lower = query.lower()
-        
         # PRIORITY 1: Ingredient questions - extract ONLY ingredients
         if any(kw in query_lower for kw in ['ingredient', 'give me the', 'list the', 'what are the']):
             # Look for ingredients section (multiple patterns)
             patterns = [
                 r'(?:Complete )?Ingredients?(?: [Ll]ist)?[:\s]+(.*?)(?=(?:FULL|Step|Instructions?|Prep Time|Cook Time|Total Time|$))',
                 r'[Ii]ngredients?\s*:\s*(.*?)(?=(?:Step|Instructions?|Prep|Cook|Total|$))',
-            ]
-            
+            ]           
             for pattern in patterns:
                 ingredients_match = re.search(pattern, answer, re.DOTALL | re.IGNORECASE)
                 if ingredients_match:
@@ -181,16 +170,13 @@ Answer:""")
                             continue
                         lines.append(line)
                         if len(lines) >= 15:
-                            break
-                    
+                            break       
                     if lines:
                         return "Ingredients for the recipe:\n" + '\n'.join(lines)
-            
             # Fallback: Look for numbered list
             numbered = re.findall(r'\d+\.\s+(.+?)(?:\n|$)', answer)
             if numbered and len(numbered) >= 3:
                 return "Ingredients:\n" + '\n'.join(f"• {item}" for item in numbered[:15])
-        
         # PRIORITY 2: Timing questions with action ("how long should I brown")
         if 'how long' in query_lower:
             timing_pattern = r'(\d+\s*(?:to\s+\d+\s*)?(?:minutes?|mins?|seconds?|secs?|hours?|hrs?))'
@@ -202,7 +188,6 @@ Answer:""")
                     if not any(h in sentence for h in ['Recipe Name:', 'Complete', 'FULL', 'Ingredients List']):
                         return sentence + '.'
                 return time_value + '.'
-        
         # PRIORITY 3: Metadata time questions ("what is the prep time", "how long does it take")
         if any(kw in query_lower for kw in ['time', 'how long does it take']):
             # Look for time metadata
@@ -215,7 +200,6 @@ Answer:""")
                 match = re.search(pattern, answer, re.IGNORECASE)
                 if match:
                     return f"The {time_type} is {match.group(1)}."
-            
             # If "how long does it take" - give prep, cook, and total
             if 'how long does it take' in query_lower or 'how long' in query_lower:
                 all_times = []
@@ -225,14 +209,12 @@ Answer:""")
                         all_times.append(f"{time_type.title()}: {match.group(1)}")
                 if all_times:
                     return ', '.join(all_times) + '.'
-        
         # PRIORITY 4: Temperature questions
         if 'temperature' in query_lower or 'temp' in query_lower or 'bake' in query_lower:
             temp_pattern = r'(\d+\s*degrees?\s*[FC])'
             match = re.search(temp_pattern, answer, re.IGNORECASE)
             if match:
                 return f"The temperature is {match.group(1)}."
-        
         # PRIORITY 5: Question-type based extraction (consolidated)
         question_types = {
             'pairing': (['pair', 'serve with', 'side dish'], ['pair', 'serve', 'goes well', 'complements', 'side']),
@@ -240,13 +222,11 @@ Answer:""")
             'explanation': (['what does', 'what is a', 'explain', 'define'], ['means', 'is a', 'refers to', 'technique', 'method']),
             'technique': (['prevent', 'avoid', 'ensure', 'keep', 'best way'], ['prevent', 'avoid', 'ensure', 'keep', 'should', 'need to'])
         }
-        
         for qtype, (triggers, extract_keywords) in question_types.items():
             if any(t in query_lower for t in triggers):
                 result = self._extract_relevant_sentences(answer, extract_keywords)
                 if result:
                     return result
-        
         # PRIORITY 6: Remove recipe structure
         if any(marker in answer for marker in ['Recipe Name:', 'Complete Ingredients', 'FULL', 'Step-by-Step']):
             lines = [l.strip() for l in answer.split('\n') if l.strip()]
@@ -254,7 +234,6 @@ Answer:""")
                 if not any(line.startswith(p) for p in ['Recipe', 'Complete', 'FULL', 'Prep', 'Cook', 'Total', 'Servings', 'Ingredients', '1.', '2.', '3.']):
                     if 10 < len(line) < 300:
                         return line
-        
         # PRIORITY 7: Fallback - first 1-2 sentences (avoid recipe structure)
         sentences = [s.strip() for s in answer.split('.') if s.strip() and len(s.strip()) > 5]
         clean_sentences = []
@@ -263,22 +242,18 @@ Answer:""")
                 clean_sentences.append(s)
                 if len(clean_sentences) >= 2:
                     break
-        
         if clean_sentences:
             return '. '.join(clean_sentences) + '.'
-        
         return answer if len(sentences) <= 2 else '. '.join(sentences[:2]) + '.'
     
     def invoke(self, query: str, chat_history: Optional[List[Dict[str, str]]] = None,
                filters: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """Process a query through the RAG chain."""
         logger.info(f"Processing query: '{query[:50]}...'")
-        
         try:
             followup_handler = get_followup_handler(llm=self.llm)
             is_simple_followup = followup_handler.is_followup_question(query)
-            is_discovery = followup_handler.is_discovery_query(query)
-            
+            is_discovery = followup_handler.is_discovery_query(query)  
             # Check cache for follow-ups OR extract recipe from history
             cached_docs = None
             recipe_from_history = None
@@ -296,14 +271,12 @@ Answer:""")
                                 )
                                 if cached_docs:
                                     logger.info("Using cached recipe context (no DB query)")
-                                    break
-                
+                                    break     
                 # If no cache, try to extract recipe name from recent conversation
                 if not cached_docs:
                     recipe_from_history = followup_handler.extract_recipe_from_history(chat_history)
                     if recipe_from_history:
-                        logger.info(f"Extracted recipe from history: {recipe_from_history}")
-            
+                        logger.info(f"Extracted recipe from history: {recipe_from_history}")  
             # Enhance query if not using cache
             if not cached_docs:
                 # If we found a recipe in history, use it to enhance the query
@@ -387,7 +360,6 @@ Answer:""")
         """Format chain result into API response format."""
         answer = chain_result.get("answer", "")
         context_docs = chain_result.get("context", [])
-        
         # Post-process for discovery queries (format as list)
         if is_discovery and answer:
             # Discovery queries should already be formatted correctly by prompt
@@ -417,8 +389,7 @@ Answer:""")
                 sentences = [s.strip() for s in answer.split('.') if s.strip() and len(s.strip()) > 5]
                 if sentences:
                     answer = sentences[0] + '.'
-                    logger.warning(f"Extraction failed, truncated to first sentence: {answer}")
-        
+                    logger.warning(f"Extraction failed, truncated to first sentence: {answer}")        
         # Extract sources
         sources = []
         for doc in context_docs:
@@ -433,8 +404,7 @@ Answer:""")
                 "cook_time": metadata.get("cook_time"),
                 "total_time": metadata.get("total_time"),
                 "servings": metadata.get("servings"),
-            })
-        
+            })       
         # Calculate confidence (weighted average)
         if sources:
             sorted_sources = sorted(sources, key=lambda x: x["similarity_score"], reverse=True)
