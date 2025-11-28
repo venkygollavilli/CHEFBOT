@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from backend_langchain.config import settings
 from backend_langchain.milvus_retriever import get_retriever
 from backend_langchain.followup_handler import get_followup_handler
+from backend_langchain.memory_manager import get_memory_manager
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class ChefBotRAGChain:
         logger.info("Initializing ChefBot RAG Chain...")
         self.llm = self._init_groq_llm()
         self.retriever = get_retriever()
+        self.memory_manager = get_memory_manager()  # Initialize memory manager
         self.recipe_context_cache: Dict[str, List] = {}
         self.cached_recipe_order: List[str] = []
         self.document_chain = self._build_document_chain()
@@ -33,10 +35,11 @@ class ChefBotRAGChain:
         # Cache LLM instances for different query types
         self.llm_cache = {
             'followup': self._init_groq_llm(max_tokens=100),
+            'ingredients': self._init_groq_llm(max_tokens=400),  # For ingredient lists
             'discovery': self._init_groq_llm(max_tokens=300),
             'full': self._init_groq_llm(max_tokens=2000),
         }
-        logger.info("✓ RAG Chain initialized")
+        logger.info("✓ RAG Chain initialized (with memory management)")
     
     def _init_groq_llm(self, max_tokens: Optional[int] = None) -> ChatGroq:
         """Initialize Groq LLM with optional max_tokens override."""
@@ -51,7 +54,43 @@ class ChefBotRAGChain:
     def _build_document_chain(self):
         """Build the document chain."""
         prompt = ChatPromptTemplate.from_messages([
-            ("system", "You are a helpful cooking assistant. Answer questions using ONLY the recipe context provided."),
+            ("system", """You are a helpful cooking assistant. Answer questions based on the recipe context provided.
+
+IMPORTANT INSTRUCTIONS:
+1. Review conversation history to know which recipe the user is asking about
+2. Search thoroughly through ALL provided context (ingredients AND instructions)
+3. For ingredient amounts: Look in the ingredients list (e.g., "3 cloves garlic")
+4. For cooking times: Look in the instructions/steps (e.g., "sauté for 30 seconds")
+5. For ingredient questions: Check if ingredient is in the ingredients list - if yes, say YES
+6. Answer ONLY about the current recipe being discussed
+
+SEARCH STRATEGY:
+- Ingredients amounts → Check ingredients list
+- Cooking times → Check instructions/steps section
+- "Does it use X?" → Check if X is in ingredients list
+- "How much X?" → Find X in ingredients list and report amount
+- Techniques/definitions → Look in instructions for descriptions
+
+Example 1:
+User: "How long do I sauté the garlic in Marry Me Chicken?"
+Context has: "Add garlic, oregano, thyme. Sauté until fragrant, about 30 seconds"
+Answer: "Sauté the garlic for about 30 seconds"
+
+Example 2:
+User: "Does Marry Me Chicken use bacon?"
+Context ingredients: "½ pound bacon"
+Answer: "Yes, Marry Me Chicken uses ½ pound of bacon"
+
+Example 3:
+User: "How much garlic do I need for Chicken Murphy?"
+Context ingredients: "3 cloves garlic, minced"
+Answer: "You need 3 cloves of minced garlic for Chicken Murphy"
+
+For substitution questions (e.g., "Can I use X instead of Y?"):
+- If the recipe contains Y, acknowledge it and provide general guidance
+- Example: "The recipe uses maple syrup. You can generally substitute honey in a 1:1 ratio, though it will slightly change the flavor"
+
+ONLY say "I don't have that information in the recipe" for things truly not in the context!"""),
             MessagesPlaceholder(variable_name="chat_history"),
             ("human", """{context}
 Question: {input}
@@ -148,35 +187,24 @@ Answer:""")
     def _extract_concise_answer(self, answer: str, query: str) -> str:
         """Extract concise answer from verbose LLM response."""
         query_lower = query.lower()
-        # PRIORITY 1: Ingredient questions - extract ONLY ingredients
+        # PRIORITY 1: Ingredient questions - DON'T extract, return as-is if short
         if any(kw in query_lower for kw in ['ingredient', 'give me the', 'list the', 'what are the']):
-            # Look for ingredients section (multiple patterns)
+            # For ingredient questions, if answer is already concise (< 800 chars), return as-is
+            if len(answer) < 800 and not any(marker in answer for marker in ['Recipe Name:', 'FULL Step', 'Instructions:', 'Steps:']):
+                return answer
+            
+            # Otherwise, extract ingredients section
             patterns = [
+                r'[Ii]ngredients?\s*[:\s]+(.*?)(?=(?:\n\s*(?:Step|Instructions?|Prep|Cook|Total|How to)))',
                 r'(?:Complete )?Ingredients?(?: [Ll]ist)?[:\s]+(.*?)(?=(?:FULL|Step|Instructions?|Prep Time|Cook Time|Total Time|$))',
-                r'[Ii]ngredients?\s*:\s*(.*?)(?=(?:Step|Instructions?|Prep|Cook|Total|$))',
             ]           
             for pattern in patterns:
                 ingredients_match = re.search(pattern, answer, re.DOTALL | re.IGNORECASE)
                 if ingredients_match:
                     ingredients_text = ingredients_match.group(1).strip()
-                    # Clean up and return only ingredients (max 15 lines)
-                    lines = []
-                    for line in ingredients_text.split('\n'):
-                        line = line.strip()
-                        # Skip non-ingredient lines
-                        if not line or len(line) < 3:
-                            continue
-                        if any(line.lower().startswith(skip) for skip in ['step', 'prep', 'cook', 'total', 'serving', 'recipe', 'complete', 'full']):
-                            continue
-                        lines.append(line)
-                        if len(lines) >= 15:
-                            break       
-                    if lines:
-                        return "Ingredients for the recipe:\n" + '\n'.join(lines)
-            # Fallback: Look for numbered list
-            numbered = re.findall(r'\d+\.\s+(.+?)(?:\n|$)', answer)
-            if numbered and len(numbered) >= 3:
-                return "Ingredients:\n" + '\n'.join(f"• {item}" for item in numbered[:15])
+                    # Return the full ingredients text without truncation
+                    if ingredients_text:
+                        return "Ingredients:\n" + ingredients_text
         # PRIORITY 2: Timing questions with action ("how long should I brown")
         if 'how long' in query_lower:
             timing_pattern = r'(\d+\s*(?:to\s+\d+\s*)?(?:minutes?|mins?|seconds?|secs?|hours?|hrs?))'
@@ -190,23 +218,26 @@ Answer:""")
                 return time_value + '.'
         # PRIORITY 3: Metadata time questions ("what is the prep time", "how long does it take")
         if any(kw in query_lower for kw in ['time', 'how long does it take']):
-            # Look for time metadata
-            patterns = [
-                (r'(?:Prep Time|prep time)[:\s]+(\d+\s*\w+)', 'prep time'),
-                (r'(?:Cook Time|cook time)[:\s]+(\d+\s*\w+)', 'cook time'),
-                (r'(?:Total Time|total time)[:\s]+(\d+\s*\w+)', 'total time')
-            ]
-            for pattern, time_type in patterns:
-                match = re.search(pattern, answer, re.IGNORECASE)
+            # Match SPECIFIC time type asked
+            if 'total' in query_lower:
+                match = re.search(r'(?:Total Time|total time)[:\s]+(\d+\s*(?:hr|hour|min|minute|sec|second)[s]?\s*\d*\s*(?:hr|hour|min|minute|sec|second)?[s]?)', answer, re.IGNORECASE)
                 if match:
-                    return f"The {time_type} is {match.group(1)}."
-            # If "how long does it take" - give prep, cook, and total
-            if 'how long does it take' in query_lower or 'how long' in query_lower:
+                    return f"The total time is {match.group(1).strip()}."
+            elif 'prep' in query_lower:
+                match = re.search(r'(?:Prep Time|prep time)[:\s]+(\d+\s*(?:hr|hour|min|minute|sec|second)[s]?\s*\d*\s*(?:hr|hour|min|minute|sec|second)?[s]?)', answer, re.IGNORECASE)
+                if match:
+                    return f"The prep time is {match.group(1).strip()}."
+            elif 'cook' in query_lower:
+                match = re.search(r'(?:Cook Time|cook time)[:\s]+(\d+\s*(?:hr|hour|min|minute|sec|second)[s]?\s*\d*\s*(?:hr|hour|min|minute|sec|second)?[s]?)', answer, re.IGNORECASE)
+                if match:
+                    return f"The cook time is {match.group(1).strip()}."
+            else:
+                # Generic time question - return all available times
                 all_times = []
-                for pattern, time_type in patterns:
-                    match = re.search(pattern, answer, re.IGNORECASE)
+                for time_type in ['Prep Time', 'Cook Time', 'Total Time']:
+                    match = re.search(rf'(?:{time_type}|{time_type.lower()})[:\s]+(\d+\s*(?:hr|hour|min|minute|sec|second)[s]?\s*\d*\s*(?:hr|hour|min|minute|sec|second)?[s]?)', answer, re.IGNORECASE)
                     if match:
-                        all_times.append(f"{time_type.title()}: {match.group(1)}")
+                        all_times.append(f"{time_type}: {match.group(1).strip()}")
                 if all_times:
                     return ', '.join(all_times) + '.'
         # PRIORITY 4: Temperature questions
@@ -248,9 +279,19 @@ Answer:""")
     
     def invoke(self, query: str, chat_history: Optional[List[Dict[str, str]]] = None,
                filters: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        """Process a query through the RAG chain."""
+        """
+        Process a query through the RAG chain.
+        
+        NOTE: chat_history parameter is now DEPRECATED - memory is managed by backend.
+        It's kept for backward compatibility but will be ignored if None.
+        """
         logger.info(f"Processing query: '{query[:50]}...'")
         try:
+            # Load chat history from memory manager (backend managed)
+            if chat_history is None:
+                chat_history = self.memory_manager.get_history_as_dict()
+                logger.info(f"Loaded {len(chat_history)} messages from backend memory")
+            
             followup_handler = get_followup_handler(llm=self.llm)
             is_simple_followup = followup_handler.is_followup_question(query)
             is_discovery = followup_handler.is_discovery_query(query)  
@@ -258,44 +299,46 @@ Answer:""")
             cached_docs = None
             recipe_from_history = None
             
-            if settings.ENABLE_RECIPE_CONTEXT_CACHE and chat_history:
-                # First check cache using sources
-                if is_simple_followup:
-                    for msg in reversed(chat_history[-3:]):
-                        if msg.get("role") == "assistant" and msg.get("sources"):
-                            sources = msg.get("sources", [])
-                            if sources:
-                                cached_docs = self._get_cached_recipe_context(
-                                    sources[0].get("recipe_id"),
-                                    sources[0].get("recipe_title")
-                                )
-                                if cached_docs:
-                                    logger.info("Using cached recipe context (no DB query)")
-                                    break     
-                # If no cache, try to extract recipe name from recent conversation
-                if not cached_docs:
-                    recipe_from_history = followup_handler.extract_recipe_from_history(chat_history)
-                    if recipe_from_history:
-                        logger.info(f"Extracted recipe from history: {recipe_from_history}")  
-            # Enhance query if not using cache
-            if not cached_docs:
-                # If we found a recipe in history, use it to enhance the query
+            # For follow-ups, extract recipe name from history and check cache
+            if is_simple_followup and settings.ENABLE_RECIPE_CONTEXT_CACHE and chat_history:
+                recipe_from_history = followup_handler.extract_recipe_from_history(chat_history)
                 if recipe_from_history:
-                    query_for_search = f"{query} {recipe_from_history}"
-                    logger.info(f"Enhanced query with history: {query_for_search}")
-                else:
-                    enhanced_query = followup_handler.enhance_followup_query(query, chat_history)
-                    if enhanced_query != query:
-                        query = enhanced_query
-                    # Extract recipe name from query for better retrieval
-                    query_for_search = self._extract_recipe_name_from_query(query)
+                    logger.info(f"Extracted recipe from history: {recipe_from_history}")
+                    # Try to get from cache
+                    cached_docs = self._get_cached_recipe_context(
+                        recipe_title=recipe_from_history
+                    )
+                    if cached_docs:
+                        logger.info(f"Using cached recipe context for '{recipe_from_history}' (no DB query)")
+                    else:
+                        # Not in cache, will search for specific recipe
+                        query_for_search = recipe_from_history
+                        logger.info(f"Searching for specific recipe: {query_for_search}")
+            
+            # Enhance query if not using cache and no recipe from history
+            if not cached_docs and 'query_for_search' not in locals():
+                # Fallback: try LLM-based enhancement
+                enhanced_query = followup_handler.enhance_followup_query(query, chat_history)
+                if enhanced_query != query:
+                    query = enhanced_query
+                # Extract recipe name from query for better retrieval
+                query_for_search = self._extract_recipe_name_from_query(query)
+            
+            # If still not set, use original query
+            if 'query_for_search' not in locals():
+                query_for_search = query
             
             formatted_history = self._format_chat_history(chat_history)
             
             # Select cached LLM based on query type
+            query_lower = query.lower()
             if is_discovery:
                 self.llm = self.llm_cache['discovery']
                 query_with_instruction = f"[DISCOVERY - List 3-5 recipe names with prep/cook times only] {query}"
+            elif is_simple_followup and any(kw in query_lower for kw in ['ingredient', 'give me the', 'list the']):
+                # Ingredient questions need more tokens
+                self.llm = self.llm_cache['ingredients']
+                query_with_instruction = f"[INGREDIENTS - List ALL ingredients, nothing else] {query}"
             elif is_simple_followup:
                 self.llm = self.llm_cache['followup']
                 query_with_instruction = f"[FOLLOW-UP - Answer in 1 sentence only, no full recipe] {query}"
@@ -347,6 +390,14 @@ Answer:""")
             result['_is_simple_followup'] = is_simple_followup
             result['_is_discovery'] = is_discovery
             result['_original_query'] = original_query
+            
+            # Save interaction to memory (backend managed)
+            # Use original query without instruction prefix
+            original_user_query = query.split(']', 1)[-1].strip() if ']' in query else query
+            answer = result.get("answer", "")
+            if answer:
+                self.memory_manager.add_interaction(original_user_query, answer)
+                logger.info("✓ Interaction saved to backend memory")
             
             logger.info("✓ Query processed successfully")
             return result
