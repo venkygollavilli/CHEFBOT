@@ -132,11 +132,6 @@ class MilvusRetriever(BaseRetriever):
         Returns:
             List of Document objects with metadata
         """
-        # 1. Notify callback that retrieval started
-        run_manager.on_retriever_start(
-            query=query,
-            metadata={"filters": filters, "top_k": self.top_k}
-        )
         logger.info(f"Retrieving documents for query: '{query[:50]}...'")
         try:
             # Try to extract recipe title for exact matching
@@ -226,23 +221,11 @@ class MilvusRetriever(BaseRetriever):
                     }
                 )
                 documents.append(doc)
-             # 2. Notify callback that retrieval completed successfully
-            run_manager.on_retriever_end(
-                documents=documents,
-                metadata={
-                    "num_results": len(documents),
-                    "recipe_title": recipe_title,
-                    "search_type": "hybrid" if recipe_title else "semantic"
-                }
-        )
+
             return documents
             
         except Exception as e:
-               # 3. Notify callback about errors
-            run_manager.on_retriever_error(
-                error=e,
-                metadata={"query": query, "filters": filters}
-            )
+
             logger.error(f"Error retrieving documents: {e}")
             return []
     

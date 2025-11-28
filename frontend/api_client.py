@@ -51,17 +51,19 @@ class ChefBotAPIClient:
         query: str,
         max_results: int = 5,
         filters: Optional[Dict[str, str]] = None,
-        include_sources: bool = True,
-        chat_history: Optional[List[Dict[str, str]]] = None
+        include_sources: bool = True
     ) -> Dict[str, Any]:
         """
-        Send query to ChefBot backend.       
+        Send query to ChefBot backend.
+        
+        NOTE: Conversation history is now managed by the backend.
+        No need to send chat_history parameter.
+        
         Args:
             query: User question
             max_results: Maximum number of recipes to return
             filters: Optional filters
             include_sources: Include source recipes in response
-            chat_history: Previous conversation messages          
         Returns:
             Query response dict with answer and sources
         """
@@ -72,9 +74,7 @@ class ChefBotAPIClient:
                 "include_sources": include_sources
             }           
             if filters:
-                payload["filters"] = filters           
-            if chat_history:
-                payload["chat_history"] = chat_history
+                payload["filters"] = filters
             response = requests.post(
                 f"{self.api_url}/query",
                 json=payload,
@@ -154,6 +154,47 @@ class ChefBotAPIClient:
         except requests.RequestException as e:
             logger.error(f"Stats request failed: {e}")
             return {
+                "error": str(e)
+            }
+    
+    def clear_memory(self) -> Dict[str, Any]:
+        """
+        Clear conversation memory in backend.
+        
+        Returns:
+            Status dict
+        """
+        try:
+            response = requests.delete(
+                f"{self.api_url}/memory/clear",
+                timeout=5
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as e:
+            logger.error(f"Clear memory request failed: {e}")
+            return {
+                "error": str(e)
+            }
+    
+    def get_memory_history(self) -> Dict[str, Any]:
+        """
+        Get conversation history from backend memory.
+        
+        Returns:
+            History dict with messages
+        """
+        try:
+            response = requests.get(
+                f"{self.api_url}/memory/history",
+                timeout=5
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as e:
+            logger.error(f"Get memory history request failed: {e}")
+            return {
+                "history": [],
                 "error": str(e)
             }
 

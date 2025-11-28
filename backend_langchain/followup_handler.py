@@ -53,7 +53,7 @@ class FollowUpHandler:
             r'^what (is|are|the|ingredients?|spices?|items?|temperature|temp|time)\b',
             r'^how (long|much|many|minutes|hours)\b',
             r'^how (do i|to|can i) (know|tell|check)',  # "how do I know when..."
-            r'^can i (substitute|replace|use|add)',
+            r'^can i (substitute|replace|use|add|skip)',
             r'^is (it|this|that|there|the)',
             r'^does (it|this|that|the)',
             r'^should i\b',
@@ -67,7 +67,9 @@ class FollowUpHandler:
             r'^what is (a|an|the)\b',
             r'^explain\b',
             r'^define\b',
-            r'^how (do i|to|can i) (prevent|avoid|ensure|keep|stop|fix)'
+            r'^how (do i|to|can i) (prevent|avoid|ensure|keep|stop|fix)',
+            r'^which (one|is|are)\b',  # Comparison questions
+            r'^(compare|comparing)\b'
         ], 6, "followup"),        
         # Priority 5: Pairing/side dish questions
         ([
@@ -203,16 +205,23 @@ class FollowUpHandler:
                     if recipe_title:
                         logger.info(f"Extracted recipe from sources: {recipe_title}")
                         return recipe_title    
-            # PRIORITY 2: Look for "Recipe Name:" or "Recipe name:" at the start (case insensitive)
-            recipe_name_match = re.search(r'Recipe\s+[Nn]ame:\s*([^\n]+)', content, re.IGNORECASE)
-            if recipe_name_match:
-                recipe_name = recipe_name_match.group(1).strip()
-                # Clean up common suffixes and extra text
-                recipe_name = re.sub(r'\s+(recipe|preparation|instructions?|\.)$', '', recipe_name, flags=re.IGNORECASE)
-                recipe_name = recipe_name.strip('.,;:')
-                if len(recipe_name) > 5:  # Valid recipe name
-                    logger.info(f"Extracted recipe from 'Recipe Name:' field: {recipe_name}")
-                    return recipe_name
+            # PRIORITY 2: Look for "Here's the complete recipe for X:" or "Recipe: X"
+            recipe_intro_patterns = [
+                r"Here'?s? the complete recipe for\s+([^:\n]+)",
+                r"complete recipe for\s+([^:\n]+)",
+                r"Recipe:\s*([^\n]+)",
+                r"Recipe\s+[Nn]ame:\s*([^\n]+)"
+            ]
+            for pattern in recipe_intro_patterns:
+                recipe_match = re.search(pattern, content, re.IGNORECASE)
+                if recipe_match:
+                    recipe_name = recipe_match.group(1).strip()
+                    # Clean up common suffixes and extra text
+                    recipe_name = re.sub(r'\s+(recipe|preparation|instructions?|\.|:)$', '', recipe_name, flags=re.IGNORECASE)
+                    recipe_name = recipe_name.strip('.,;:')
+                    if len(recipe_name) > 5:  # Valid recipe name
+                        logger.info(f"Extracted recipe from intro pattern: {recipe_name}")
+                        return recipe_name
             # PRIORITY 3: Look for recipe name in first few lines (before ingredients/instructions)
             # Recipe names usually appear early in the response
             lines = content.split('\n')[:10]  # Check first 10 lines

@@ -161,8 +161,20 @@ def setup_sidebar():
         
         # Clear chat
         if st.button("🗑️ Clear Chat", use_container_width=True):
+            # Clear frontend state
             st.session_state.messages = []
             st.session_state.current_sources = []
+            
+            # Clear backend memory
+            try:
+                result = st.session_state.api_client.clear_memory()
+                if "error" not in result:
+                    st.success("✓ Chat cleared (frontend + backend)")
+                else:
+                    st.warning("Frontend cleared, but backend clear failed")
+            except Exception as e:
+                st.warning(f"Frontend cleared, backend error: {str(e)}")
+            
             st.rerun()
         
         st.divider()
@@ -194,10 +206,13 @@ def process_user_query(user_query: str):
     """
     Process user query and get response from backend.
     
+    NOTE: Conversation history is now managed by the backend.
+    Frontend only maintains local state for display purposes.
+    
     Args:
         user_query: User's question
     """
-    # Add user message to chat
+    # Add user message to chat (local display only)
     st.session_state.messages.append({
         "role": "user",
         "content": user_query
@@ -207,28 +222,14 @@ def process_user_query(user_query: str):
     with st.chat_message("user"):
         st.markdown(user_query)
     
-    # Get response from backend
+    # Get response from backend (memory managed by backend)
     with st.chat_message("assistant"):
         with st.spinner("🤔 Thinking..."):
             try:
-                # Prepare chat history (exclude current message)
-                # Include sources in chat history so backend can extract recipe names
-                chat_history = []
-                for msg in st.session_state.messages[:-1]:  # Exclude the user message we just added
-                    chat_msg = {
-                        "role": msg["role"],
-                        "content": msg["content"]
-                    }
-                    # Include sources if available (for assistant messages)
-                    if msg.get("sources"):
-                        chat_msg["sources"] = msg["sources"]
-                    chat_history.append(chat_msg)
-                
                 response = st.session_state.api_client.query(
                     query=user_query,
                     max_results=st.session_state.get("max_results", 5),
-                    include_sources=True,  # Get sources for sidebar display
-                    chat_history=chat_history if chat_history else None
+                    include_sources=True  # Get sources for sidebar display
                 )               
                 # Check for errors
                 if "error" in response and response.get("num_sources", 0) == 0:

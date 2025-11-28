@@ -29,6 +29,7 @@ from backend_langchain.models import (
     RecipeSource
 )
 from backend_langchain.rag_chain import get_rag_chain
+from backend_langchain.memory_manager import get_memory_manager
 
 # Setup logging
 logging.basicConfig(
@@ -113,6 +114,8 @@ async def root():
             "health": "/health",
             "query": "/query",
             "search": "/search",
+            "memory": "/memory/history",
+            "clear_memory": "/memory/clear",
             "docs": "/docs"
         }
     }
@@ -163,19 +166,17 @@ async def query(request: QueryRequest):
     Main RAG query endpoint using LangChain.
     Processes a user query through the complete RAG pipeline:
     1. Retrieves relevant recipes from vector database
-    2. Formats context with conversation history
+    2. Uses backend-managed conversation memory for context
     3. Generates natural language response using Groq LLM
+    
+    NOTE: Conversation history is now managed by the backend using LangChain BufferMemory.
     
     Example request:
     ```json
     {
         "query": "What's a quick chicken dinner under 30 minutes?",
         "max_results": 5,
-        "include_sources": true,
-        "chat_history": [
-            {"role": "user", "content": "Show me chicken recipes"},
-            {"role": "assistant", "content": "Here are some chicken recipes..."}
-        ]
+        "include_sources": true
     }
     ```
     """
@@ -184,10 +185,10 @@ async def query(request: QueryRequest):
     try:
         chain = get_chain()
         
-        # Process query through RAG chain
+        # Process query through RAG chain (memory managed by backend)
         chain_result = chain.invoke(
             query=request.query,
-            chat_history=request.chat_history,
+            chat_history=None,  # Memory managed by backend
             filters=request.filters
         )
         # Format response (pass follow-up info for post-processing)
@@ -332,6 +333,54 @@ async def get_stats():
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error getting stats: {str(e)}"
+        )
+
+@app.delete("/memory/clear", tags=["Memory"])
+async def clear_memory():
+    """
+    Clear conversation memory.
+    
+    Clears all stored conversation history from backend memory.
+    Useful for starting a fresh conversation.
+    """
+    try:
+        memory_manager = get_memory_manager()
+        memory_manager.clear()
+        logger.info("✓ Conversation memory cleared")
+        
+        return {
+            "status": "success",
+            "message": "Conversation memory cleared successfully"
+        }
+        
+    except Exception as e:
+        logger.error(f"Error clearing memory: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error clearing memory: {str(e)}"
+        )
+
+@app.get("/memory/history", tags=["Memory"])
+async def get_memory_history():
+    """
+    Get conversation history from backend memory.
+    
+    Returns the conversation history stored in backend memory.
+    """
+    try:
+        memory_manager = get_memory_manager()
+        history = memory_manager.get_history_as_dict()
+        
+        return {
+            "history": history,
+            "total_messages": len(history)
+        }
+        
+    except Exception as e:
+        logger.error(f"Error getting memory history: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error getting memory history: {str(e)}"
         )
 # ERROR HANDLERS
 @app.exception_handler(HTTPException)

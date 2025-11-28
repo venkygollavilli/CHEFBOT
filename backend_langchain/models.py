@@ -31,8 +31,8 @@ class QueryRequest(BaseModel):
     query: str = Field(..., description="User query/question")
     max_results: Optional[int] = Field(5, description="Maximum number of results to return")
     include_sources: bool = Field(True, description="Whether to include source recipes in response")
-    chat_history: Optional[List[Dict[str, Any]]] = Field(None, description="Conversation history as list of dicts with 'role' and 'content'")
     filters: Optional[Dict[str, Any]] = Field(None, description="Optional filters for search")
+    # NOTE: chat_history removed - now managed by backend memory
 #This is what backend returns to frontend.
 class QueryResponse(BaseModel):
     """Response model for RAG query endpoint."""
